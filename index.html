@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>카페공명 브랜드 콘텐츠 통합 대시보드</title>
+<meta name="description" content="카페공명 인스타그램 채널 운영 · 메타 광고 · 인플루언서 시딩 성과 대시보드 (소셜링 광고본부)">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<script src="d3.v7.min.js"></script>
+<script>
+/* ===================================================================
+   ▼▼ 구글 시트 연결 ▼▼
+   구글 시트 [파일 → 공유 → 웹에 게시]에서 아래 4개 탭을 하나씩 골라
+   형식 '쉼표로 구분된 값(.csv)'으로 게시한 주소를 따옴표 안에 붙여 넣으세요.
+   비워 둔 칸은 data 폴더의 저장본(2026-11-12 기준)을 씁니다.
+   =================================================================== */
+window.SHEET = {
+  content: '',  // 1. 채널 운영 - 콘텐츠 성과 분석 (raw data)
+  plan: '',     // 1. 채널 운영 - 콘텐츠 발행안
+  ads: '',      // 2. 퍼포먼스 - 메타광고(잠재고객DB)
+  seeding: ''   // 3. 인플루언서 시딩
+};
+/* ▲▲ 여기까지만 고치면 됩니다 ▲▲ */
+</script>
+<style>
+  :root {
+    --bg: #f7f2ec; --panel: #ffffff; --ink: #2b211b; --muted: #8a7d72; --line: #efe5db; --soft: #fbf1e7;
+    --accent: #c8662b; --accent2: #e3a33b; --accent3: #6b4e3d; --ok: #2f9e6b; --bad: #d6453d;
+    --r: 20px; --shadow: 0 1px 2px rgba(60, 35, 15, .05), 0 6px 20px rgba(60, 35, 15, .04);
+  }
+  * { box-sizing: border-box; }
+  html, body { word-break: keep-all; overflow-wrap: anywhere; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; -webkit-text-size-adjust: 100%; }
+  button, select { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+  .side, .nav, .main { min-width: 0; }
+  /* sidebar */
+  .side { position: sticky; top: 0; height: 100vh; padding: 28px 16px; display: flex; flex-direction: column; gap: 28px; background: #fffaf5; border-right: 1px solid var(--line); }
+  .logo { padding: 0 10px; }
+  .logo b { display: block; font-size: 26px; font-weight: 900; letter-spacing: -0.04em; color: var(--accent); }
+  .logo span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .nav a svg { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .nav a:hover { background: var(--soft); }
+  .nav a[aria-current="page"] { background: #f8e2d2; color: var(--accent); }
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--muted); line-height: 1.6; padding: 0 10px; }
+  .side-foot i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 5px; }
+  .side-foot i.off { background: var(--accent2); }
+  /* main */
+  .main { padding: 24px clamp(16px, 3vw, 36px) 48px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 20px; align-items: center; padding: 26px 28px; border-radius: 26px; background: linear-gradient(110deg, #fffaf5 0%, #fbeee2 55%, #f6dcc7 100%); overflow: hidden; min-height: 168px; }
+  .hero-txt { position: relative; z-index: 2; }
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--accent3); font-weight: 700; }
+  .hero h1 { margin: 8px 0 8px; font-size: clamp(24px, 3.2vw, 36px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.15; }
+  .hero p { margin: 0; color: var(--muted); font-size: 14px; }
+  .hero-imgs { display: flex; gap: 10px; align-items: center; }
+  .hero-imgs img { width: 96px; height: 120px; object-fit: cover; border-radius: 16px; box-shadow: 0 8px 20px rgba(60, 35, 15, .18); transform: rotate(var(--rot, 0deg)); background: var(--soft); }
+  .hero-ctl { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .range { display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 14px; padding: 6px 10px; box-shadow: var(--shadow); }
+  .range svg { width: 18px; height: 18px; stroke: var(--accent3); fill: none; stroke-width: 1.8; }
+  .range select { border: 0; background: transparent; font-weight: 700; font-size: 14px; padding: 4px 2px; cursor: pointer; }
+  .dl { border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; padding: 11px 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .dl svg { width: 18px; height: 18px; stroke: #fff; fill: none; stroke-width: 2; }
+  .banner { padding: 12px 16px; border-radius: 14px; background: #fff4e5; color: #8a5a12; font-size: 13px; line-height: 1.6; }
+  .banner.err { background: #fdecea; color: #a12a22; }
+  /* cards */
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+  .kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis.k6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi { position: relative; background: var(--panel); border-radius: var(--r); box-shadow: var(--shadow); padding: 18px 18px 14px; min-height: 150px; overflow: hidden; display: flex; flex-direction: column; }
+  .kpi-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; font-size: 14px; font-weight: 700; }
+  .kpi-h small { font-size: 10px; color: var(--muted); font-weight: 600; display: block; margin-top: 2px; }
+  .kpi-h svg { width: 24px; height: 24px; flex: none; stroke: var(--accent); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .kpi-v { font-size: clamp(24px, 2.4vw, 32px); font-weight: 800; letter-spacing: -0.03em; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .kpi-v.na { font-size: 18px; color: var(--muted); }
+  .kpi-d { font-size: 13px; font-weight: 700; margin-top: 4px; min-height: 18px; font-variant-numeric: tabular-nums; max-width: 50%; position: relative; z-index: 1; }
+  .up { color: var(--ok); } .down { color: var(--bad); } .flat { color: var(--muted); }
+  .kpi-d em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 11px; display: block; margin-top: 2px; }
+  .spark { position: absolute; right: 12px; bottom: 12px; width: 46%; height: 44px; }
+  .grid { display: grid; gap: 16px; }
+  .g-home { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { background: var(--panel); border-radius: var(--r); box-shadow: var(--shadow); padding: 22px; min-width: 0; }
+  .card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .card h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+  .card .sub { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  .more { font-size: 13px; color: var(--muted); text-decoration: none; font-weight: 600; }
+  .more:hover { color: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink); margin: 14px 0 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend span::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .chan { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 18px; }
+  .chan-list { border-left: 1px solid var(--line); padding-left: 18px; display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+  .chan-list h3 { margin: 0 0 2px; font-size: 14px; }
+  .ch { display: flex; gap: 12px; align-items: center; }
+  .ch-ic { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px; background: var(--c); }
+  .ch-ic svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2; }
+  .ch small { display: block; font-size: 12px; color: var(--muted); }
+  .ch b { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ch .d { font-size: 12px; font-weight: 700; margin-left: 6px; }
+  .chart { position: relative; min-height: 260px; }
+  .chart svg { display: block; overflow: visible; }
+  .chart text { font-family: inherit; }
+  .tip { position: absolute; pointer-events: none; background: #fff; border-radius: 12px; box-shadow: 0 6px 24px rgba(60, 35, 15, .18); padding: 9px 12px; font-size: 12px; white-space: nowrap; z-index: 5; display: none; font-variant-numeric: tabular-nums; }
+  .tip .h { font-weight: 700; margin-bottom: 4px; color: var(--accent3); }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .top5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .post { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-decoration: none; color: inherit; }
+  .thumb { position: relative; aspect-ratio: 4 / 5; border-radius: 14px; overflow: hidden; background: linear-gradient(150deg, #f3d6bf, #e8b48c); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 10px; text-align: center; color: #fff; font-weight: 800; font-size: 13px; line-height: 1.35; }
+  .thumb .badge { position: absolute; left: 8px; bottom: 8px; background: rgba(20, 12, 6, .62); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 999px; display: inline-flex; gap: 4px; align-items: center; }
+  .thumb .rank { position: absolute; left: 8px; top: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+  .post b { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .post small { font-size: 11px; color: var(--muted); }
+  .empty { display: grid; place-items: center; min-height: 160px; border: 1px dashed var(--line); border-radius: 14px; color: var(--muted); font-size: 13px; text-align: center; padding: 16px; }
+  .mini { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .mrow { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+  .mrow .bar { height: 10px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+  .mrow .bar i { display: block; height: 100%; border-radius: 999px; background: var(--c, var(--accent)); }
+  .mrow b { font-variant-numeric: tabular-nums; }
+  .stat3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .stat3 div { background: var(--soft); border-radius: 14px; padding: 12px; }
+  .stat3 small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .stat3 b { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tw { overflow: auto; max-height: 34rem; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { position: sticky; top: 0; background: #fff; text-align: right; font-size: 12px; color: var(--muted); font-weight: 600; padding: 10px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+  th button { border: 0; background: none; padding: 0; color: inherit; font-weight: inherit; cursor: pointer; }
+  th[aria-sort="descending"] button::after { content: " ↓"; } th[aria-sort="ascending"] button::after { content: " ↑"; }
+  td { padding: 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .l { text-align: left; } td.w { white-space: normal; min-width: 12rem; text-align: left; }
+  td .tt { display: flex; align-items: center; gap: 10px; }
+  td .tt img, td .tt .tph { width: 40px; height: 50px; border-radius: 8px; object-fit: cover; flex: none; background: linear-gradient(150deg, #f3d6bf, #e8b48c); }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--soft); color: var(--accent3); }
+  .cb { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .cb i { display: inline-block; height: 6px; border-radius: 3px; background: var(--c, var(--accent)); opacity: .85; }
+  .na { color: var(--muted); }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
+  .gallery figure { margin: 0; }
+  .gallery img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 14px; display: block; background: var(--soft); }
+  .gallery figcaption { font-size: 12px; margin-top: 6px; } .gallery figcaption small { display: block; color: var(--muted); }
+  .camps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .camp { background: var(--panel); border-radius: var(--r); box-shadow: var(--shadow); padding: 18px; border-top: 4px solid var(--c, var(--accent)); }
+  .camp h3 { margin: 0; font-size: 16px; } .camp small { color: var(--muted); font-size: 12px; }
+  .camp .stat3 div { background: var(--soft); }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.7; margin: 0; }
+  .page[hidden] { display: none !important; }
+  .page { display: flex; flex-direction: column; gap: 18px; }
+  .seg { display: inline-flex; gap: 4px; background: var(--soft); padding: 4px; border-radius: 999px; }
+  .seg button { border: 0; background: transparent; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+  .side { align-self: start; }
+  @media (max-width: 1280px) { .hero-imgs { display: none; } .hero { grid-template-columns: minmax(0, 1fr) auto; } .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .top5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 1100px) { .g-home, .g3 { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: minmax(0, 1fr); }
+    .side { position: sticky; top: 0; z-index: 10; height: auto; padding: 10px 12px; flex-direction: row; align-items: center; gap: 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .logo b { font-size: 20px; } .logo span, .side-foot { display: none; }
+    .nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+    .nav a { padding: 8px 12px; font-size: 13px; } .nav a svg { display: none; }
+    .hero { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+    .eyebrow { letter-spacing: .08em; font-size: 11px; }
+    .range { justify-content: center; }
+    .kpis, .kpis.k4, .kpis.k6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .chan, .g2 { grid-template-columns: 1fr; } .chan-list { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+    .top5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wide-col { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><b>카페공명</b><span>소셜링 광고본부</span></div>
+    <nav class="nav" aria-label="메뉴">
+      <a href="#home" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>대시보드</a>
+      <a href="#content" data-page="content"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg>콘텐츠 성과</a>
+      <a href="#followers" data-page="followers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M19 8v6M16 11h6"/></svg>팔로워</a>
+      <a href="#ads" data-page="ads"><svg viewBox="0 0 24 24"><path d="M3 11v2a2 2 0 0 0 2 2h2l5 4V5L7 9H5a2 2 0 0 0-2 2z"/><path d="M16 8a5 5 0 0 1 0 8"/></svg>메타 광고</a>
+      <a href="#seeding" data-page="seeding"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>인플루언서 시딩</a>
+    </nav>
+    <div class="side-foot"><span class="src-state">—</span></div>
+  </aside>
+
+  <main class="main">
+    <header class="hero">
+      <div class="hero-txt">
+        <div class="eyebrow">CAFE GONGMYOUNG × SOCIALING</div>
+        <h1 class="h-title">카페공명 브랜드 콘텐츠 통합 대시보드</h1>
+        <p class="h-sub">인스타그램 채널 운영 · 메타 광고 · 인플루언서 시딩 성과를 한눈에 확인하세요.</p>
+      </div>
+      <div class="hero-imgs" aria-hidden="true"></div>
+      <div class="hero-ctl">
+        <div class="range">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+          <select class="r-from" aria-label="시작 월"></select><span>–</span><select class="r-to" aria-label="종료 월"></select>
+        </div>
+        <button class="dl" type="button"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>다운로드</button>
+      </div>
+    </header>
+    <div class="banner" hidden></div>
+
+    <!-- 대시보드 -->
+    <section class="page" id="home">
+      <div class="kpis home-kpis"></div>
+      <div class="grid g-home">
+        <div class="card">
+          <div class="card-h"><h2>채널별 성과 비교</h2></div>
+          <p class="sub">월별 조회·노출 수 · 인스타그램(오가닉 조회수) · 인플루언서 시딩(조회수) · 메타 광고(노출)</p>
+          <div class="chan">
+            <div><div class="legend lg-chan"></div><div class="chart" id="c-chan"></div></div>
+            <div class="chan-list"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>핵심 콘텐츠 TOP 5</h2><a class="more" href="#content">전체 보기 ›</a></div>
+          <p class="sub">고른 기간 인스타그램 조회수 순</p>
+          <div class="top5 home-top"></div>
+        </div>
+      </div>
+      <div class="grid g3">
+        <div class="card"><h2>콘텐츠 유형별 성과</h2><p class="sub">유형별 콘텐츠당 평균 조회수 · 괄호는 참여율(ER)</p><div class="mini type-bars"></div></div>
+        <div class="card"><h2>팔로워 추이</h2><p class="sub">일별 누적 팔로워</p><div class="chart" id="c-fol-mini" style="min-height:190px"></div></div>
+        <div class="card"><div class="card-h"><h2>메타 광고 요약</h2><a class="more" href="#ads">자세히 ›</a></div><p class="sub">잠재고객(입점·파트너 문의) 캠페인 · 시작일 기준</p><div class="stat3 ad-mini-stats"></div><div class="mini ad-mini-bars"></div></div>
+      </div>
+    </section>
+
+    <!-- 콘텐츠 성과 -->
+    <section class="page" id="content" hidden>
+      <div class="kpis k4 content-kpis"></div>
+      <div class="grid g2">
+        <div class="card"><h2>월별 조회수 · 도달</h2><p class="sub">발행월 기준 · 막대 조회수, 선 도달</p><div class="legend lg-cm"></div><div class="chart" id="c-content-month"></div></div>
+        <div class="card"><h2>월별 참여 · 참여율</h2><p class="sub">막대 참여수(좋아요·댓글·저장·공유), 선 참여율(오른쪽 축)</p><div class="legend lg-ce"></div><div class="chart" id="c-content-er"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>콘텐츠별 성과</h2><div class="seg" role="group" aria-label="정렬"><button type="button" data-sort="views" aria-pressed="true">조회수순</button><button type="button" data-sort="er" aria-pressed="false">참여율순</button><button type="button" data-sort="date" aria-pressed="false">최신순</button></div></div>
+        <p class="sub">고른 기간 · 참여율 = 참여수 ÷ 도달</p>
+        <div class="tw"><table class="t-posts"><thead><tr><th class="l">콘텐츠</th><th class="l wide-col">유형</th><th class="l">발행일</th><th>조회수</th><th>도달</th><th class="wide-col">좋아요</th><th class="wide-col">저장</th><th class="wide-col">공유</th><th>참여</th><th>참여율</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- 팔로워 -->
+    <section class="page" id="followers" hidden>
+      <div class="kpis k4 fol-kpis"></div>
+      <div class="grid g2">
+        <div class="card"><h2>누적 팔로워</h2><p class="sub">일별 기록 · 고른 기간</p><div class="chart" id="c-fol"></div></div>
+        <div class="card"><h2>월별 순증 팔로워</h2><p class="sub">팔로우 − 팔로우 취소</p><div class="chart" id="c-fol-month"></div></div>
+      </div>
+    </section>
+
+    <!-- 메타 광고 -->
+    <section class="page" id="ads" hidden>
+      <div class="kpis k6 ad-kpis"></div>
+      <div class="card">
+        <h2>캠페인별 성과</h2><p class="sub">고른 기간에 시작한 캠페인 · CPL = 지출 ÷ 인입수(잠재고객 DB)</p>
+        <div class="tw"><table class="t-ads"><thead><tr><th class="l">캠페인</th><th class="l wide-col">기간</th><th>지출</th><th>인입수</th><th>CPL</th><th class="wide-col">노출</th><th class="wide-col">도달</th><th>클릭률</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card"><h2>광고 소재</h2><p class="sub">시트 '메타광고(광고소재)' 탭의 이미지 · 제작일 순</p><div class="gallery ad-gallery"></div></div>
+    </section>
+
+    <!-- 인플루언서 시딩 -->
+    <section class="page" id="seeding" hidden>
+      <p class="note">시딩은 캠페인 단위로 진행돼서, 위 기간 선택과 상관없이 <b>모든 캠페인</b>을 보여줘요. 조회수는 시트 기준(7일·15일 기준이 있으면 15일 값 우선)이에요.</p>
+      <div class="camps seed-camps"></div>
+      <div class="grid g2">
+        <div class="card"><h2>캠페인별 조회수</h2><p class="sub">게시물 조회수 합계 · 플랫폼별</p><div class="legend lg-seed"></div><div class="chart" id="c-seed"></div></div>
+        <div class="card"><h2>플랫폼별 게시물</h2><p class="sub">전체 캠페인 · 게시물 수와 조회수</p><div class="mini seed-plat"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>시딩 게시물</h2><div class="seg seed-filter" role="group" aria-label="캠페인"></div></div>
+        <p class="sub">조회수 많은 순 · 계정명을 누르면 게시물로 이동</p>
+        <div class="tw"><table class="t-seed"><thead><tr><th class="l">계정</th><th class="l">캠페인</th><th class="l wide-col">플랫폼</th><th class="l wide-col">지점</th><th class="l">업로드</th><th>조회수</th><th>좋아요</th><th class="wide-col">댓글</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  /* ---------- 공통 도우미 ---------- */
+  const fmt = d3.format(',');
+  const kor = (v) => { if (v == null || isNaN(v)) return '—'; const a = Math.abs(v), s = v < 0 ? '−' : ''; if (a >= 1e8) return s + d3.format(',.2~f')(a / 1e8) + '억'; if (a >= 1e4) return s + d3.format(',.1~f')(a / 1e4) + '만'; return s + fmt(Math.round(a)); };
+  const won = (v) => (v == null || isNaN(v) ? '—' : fmt(Math.round(v)) + '원');
+  const pct = (v, d = 2) => (v == null || isNaN(v) ? '—' : (v * 100).toFixed(d) + '%');
+  const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const num = (v) => { let s = String(v == null ? '' : v).trim(); if (!s || s === '-' || /확인|미정|없음/.test(s)) return null; s = s.replace(/[,\s원%]/g, ''); let m = 1; if (/천$/.test(s)) { m = 1e3; s = s.slice(0, -1); } else if (/만$/.test(s)) { m = 1e4; s = s.slice(0, -1); } const n = parseFloat(s); return isNaN(n) ? null : n * m; };
+  const ymd = (v) => { const m = String(v || '').match(/(\d{2,4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/); if (!m) return null; let y = +m[1]; if (y < 100) y += 2000; return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`; };
+  const ym = (d) => d.slice(0, 7);
+  const ml = (m) => +m.slice(5, 7) + '월';
+  const mdot = (m) => m.slice(0, 4) + '. ' + m.slice(5, 7);
+  const ddot = (d) => d.replaceAll('-', '.');
+  const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const C = { ig: '#c8662b', seed: '#e3a33b', ad: '#6b4e3d' };
+
+  /* ---------- 시트 읽기 (게시 CSV 원본 모양 그대로) ---------- */
+  function findRow(grid, test) { return grid.findIndex((r) => test(r.map(clean))); }
+  function parseContent(grid) {
+    const hi = findRow(grid, (r) => r.includes('일자') && r.some((c) => c.startsWith('팔로워')));
+    if (hi < 0) throw new Error('콘텐츠 성과 탭에서 제목 줄(일자·팔로워)을 찾지 못했어요');
+    const h = grid[hi].map(clean);
+    const iD = h.indexOf('일자'), iF = h.indexOf('팔로우'), iU = h.indexOf('팔로우 취소'), iT = h.findIndex((c) => c.startsWith('팔로워'));
+    const c0 = h.findIndex((c) => c.includes('작성 일자'));
+    let c1 = h.findIndex((c, j) => j > c0 && (c === '일자' || c.includes('작성 일자'))); if (c1 < 0) c1 = h.length;
+    const col = (name) => { for (let j = c0; j < c1; j++) if (h[j] === name) return j; return -1; };
+    const P = { pub: col('발행 일자'), title: col('콘텐츠 내용'), reach: col('도달수'), likes: col('좋아요'), comments: col('댓글'), shares: col('공유'), saves: col('저장'), views: col('조회수') };
+    const follow = [], posts = [];
+    for (const r of grid.slice(hi + 1)) {
+      const d = ymd(r[iD]), t = num(r[iT]);
+      if (d && t != null) follow.push({ date: d, follow: num(r[iF]) || 0, unfollow: iU >= 0 ? num(r[iU]) || 0 : 0, followers: t });
+      if (c0 >= 0 && P.pub >= 0) {
+        const pd = ymd(r[P.pub]), title = clean(r[P.title]);
+        if (pd && title) {
+          const g = (k) => (P[k] >= 0 ? num(r[P[k]]) : null);
+          const o = { date: pd, month: ym(pd), type: title, views: g('views'), reach: g('reach'), likes: g('likes'), comments: g('comments'), shares: g('shares'), saves: g('saves') };
+          o.inter = ['likes', 'comments', 'shares', 'saves'].reduce((s, k) => s + (o[k] || 0), 0);
+          o.has = o.views != null || o.reach != null;
+          posts.push(o);
+        }
+      }
+    }
+    return { follow, posts };
+  }
+  function parsePlan(grid) {
+    const hi = findRow(grid, (r) => r.includes('콘텐츠 명') && r.some((c) => c.includes('업로드')));
+    if (hi < 0) return [];
+    const h = grid[hi].map(clean); const i = (n) => h.findIndex((c) => c.startsWith(n));
+    const iT = i('구분'), iN = i('콘텐츠 명'), iD = i('업로드'), iM = i('멘션'), iC = i('채널');
+    return grid.slice(hi + 1).map((r) => ({ date: ymd(r[iD]), type: clean(r[iT]), name: clean(r[iN]), caption: iM >= 0 ? String(r[iM] || '').trim() : '', channel: clean(r[iC]) })).filter((x) => x.date && x.name);
+  }
+  function parseAds(grid) {
+    const hi = findRow(grid, (r) => r.includes('캠페인 명'));
+    if (hi < 0) throw new Error('메타광고 탭에서 제목 줄(캠페인 명)을 찾지 못했어요');
+    const h = grid[hi].map(clean); const i = (n) => h.findIndex((c) => c.startsWith(n));
+    const I = { n: i('캠페인 명'), p: i('기간'), s: i('지출'), l: i('인입'), im: i('노출'), r: i('도달'), c: i('클릭률') };
+    const out = [];
+    for (const r of grid.slice(hi + 1)) {
+      const name = clean(r[I.n]), spend = num(r[I.s]);
+      if (!name || spend == null) continue;
+      const ds = String(r[I.p] || '').match(/\d{2,4}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{1,2}/g) || [];
+      const start = ymd(ds[0]), end = ymd(ds[1] || ds[0]);
+      if (!start) continue;
+      let ctr = num(r[I.c]); if (ctr != null && ctr > 1) ctr = ctr / 100;
+      out.push({ name, start, end, month: ym(start), spend, leads: num(r[I.l]) || 0, impr: num(r[I.im]) || 0, reach: num(r[I.r]) || 0, ctr });
+    }
+    return out;
+  }
+  const PLAT = ['인스타', '인스타그램', '유튜브', '틱톡', '네이버', '블로그'];
+  function platformOf(link, g) {
+    const l = String(link || '');
+    if (/youtu/.test(l)) return '유튜브'; if (/tiktok/.test(l)) return '틱톡'; if (/naver/.test(l)) return '네이버'; if (/instagram/.test(l)) return '인스타그램';
+    if (g && PLAT.includes(g)) return g === '인스타' ? '인스타그램' : g;
+    return '인스타그램';
+  }
+  function parseSeeding(grid) {
+    const out = []; let camp = null, map = null, theme = '';
+    for (const raw of grid) {
+      const r = raw.map(clean);
+      const t = r.find((c) => /시딩\s*\/\s*\d{4}\.\d{1,2}/.test(c));
+      if (t) { const m = t.match(/(.+?)\s*시딩\s*\/\s*(\d{4})\.(\d{1,2})/); camp = { name: m[1].trim() + ' 시딩', ym: `${m[2]}-${String(m[3]).padStart(2, '0')}` }; map = null; theme = ''; continue; }
+      if (!camp) continue;
+      if (r.includes('채널명') || r.includes('계정명/링크')) {
+        const f = (p) => r.findIndex(p);
+        map = {
+          acc: f((c) => c === '채널명' || c === '계정명/링크'), date: f((c) => c.startsWith('업로드')), g: f((c) => c === '구분'), branch: f((c) => c.startsWith('방문') && !c.includes('시간') && !c.includes('일정')),
+          link: f((c) => c === '콘텐츠 링크' || c === '게재 URL'),
+          v15: f((c) => c.startsWith('조회수') && c.includes('15')), v7: f((c) => c.startsWith('조회수') && c.includes('7')), v: f((c) => c === '조회수'),
+          l15: f((c) => c.startsWith('좋아요') && c.includes('15')), l7: f((c) => c.startsWith('좋아요') && c.includes('7')), l: f((c) => c === '좋아요'),
+          c15: f((c) => c.startsWith('댓글') && c.includes('15')), c7: f((c) => c.startsWith('댓글') && c.includes('7')), c: f((c) => c === '댓글'),
+        };
+        theme = ''; continue;
+      }
+      if (!map) continue;
+      const acc = r[map.acc] || '', g = map.g >= 0 ? r[map.g] : '';
+      if (/^\d+차$/.test(acc)) { theme = acc; continue; }
+      if (g && !PLAT.includes(g)) theme = g;
+      if (!acc) continue;
+      const pick = (...ix) => { for (const j of ix) if (j >= 0) { const v = num(raw[j]); if (v != null) return v; } return null; };
+      const date = map.date >= 0 ? ymd(raw[map.date]) : null;
+      const link = map.link >= 0 ? String(raw[map.link] || '').trim() : '';
+      out.push({ campaign: camp.name, cym: camp.ym, theme, account: acc, date, month: date ? ym(date) : camp.ym, platform: platformOf(link, g), branch: map.branch >= 0 ? r[map.branch] : '', link: /^https?:/.test(link) ? link : '',
+        views: pick(map.v15, map.v7, map.v), likes: pick(map.l15, map.l7, map.l), comments: pick(map.c15, map.c7, map.c) });
+    }
+    return out;
+  }
+
+  /* ---------- 데이터 불러오기 ---------- */
+  const SRC = window.SHEET || {};
+  const LOCAL = { content: 'data/content.csv', plan: 'data/plan.csv', ads: 'data/ads.csv', seeding: 'data/seeding.csv' };
+  const bust = (u) => u + (u.includes('?') ? '&' : '?') + 't=' + Date.now();
+  const load = (k) => fetch(bust(SRC[k] || LOCAL[k])).then((r) => { if (!r.ok) throw new Error(k + ' ' + r.status); return r.text(); }).then((t) => d3.csvParseRows(t));
+  const D = { posts: [], follow: [], ads: [], seed: [], plan: [], creatives: [], months: [] };
+  const live = Object.keys(LOCAL).filter((k) => SRC[k]);
+  const problems = [];
+
+  Promise.allSettled([load('content'), load('plan'), load('ads'), load('seeding'), fetch('thumbs/ads.json').then((r) => (r.ok ? r.json() : []))]).then((res) => {
+    const get = (i, name, fn) => { if (res[i].status !== 'fulfilled') { problems.push(name + ' 탭을 불러오지 못했어요'); return null; } try { return fn(res[i].value); } catch (e) { problems.push(e.message); return null; } };
+    const c = get(0, '콘텐츠 성과', parseContent) || { follow: [], posts: [] };
+    D.plan = get(1, '콘텐츠 발행안', parsePlan) || [];
+    D.ads = get(2, '메타광고', parseAds) || [];
+    D.seed = get(3, '인플루언서 시딩', parseSeeding) || [];
+    D.creatives = res[4].status === 'fulfilled' ? res[4].value : [];
+    D.follow = c.follow.sort((a, b) => (a.date < b.date ? -1 : 1));
+    const norm = (s) => s.replace(/\s/g, '');
+    D.posts = c.posts.map((p) => {
+      const same = D.plan.filter((x) => x.date === p.date);
+      const m = same.find((x) => norm(x.type) === norm(p.type)) || same[0];
+      const k = p.date.slice(2).replaceAll('-', '');
+      return { ...p, name: m ? m.name : p.type, caption: m ? m.caption : '', thumb: `thumbs/c-${k}.jpg`, er: p.reach ? p.inter / p.reach : null };
+    }).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const ms = new Set([...D.posts.map((p) => p.month), ...D.follow.map((f) => ym(f.date)), ...D.ads.map((a) => a.month), ...D.seed.map((s) => s.month)]);
+    const all = [...ms].filter(Boolean).sort();
+    D.months = [];
+    if (all.length) { let [y, m] = all[0].split('-').map(Number); const [ey, em] = all[all.length - 1].split('-').map(Number); while (y < ey || (y === ey && m <= em)) { D.months.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } } }
+    init();
+  });
+
+  /* ---------- 상태 ---------- */
+  const S = { page: 'home', from: null, to: null, sort: 'views', seedCamp: '전체' };
+  const monthsIn = () => D.months.filter((m) => m >= S.from && m <= S.to);
+  const inR = (m) => m >= S.from && m <= S.to;
+  const prevRange = () => { const i0 = D.months.indexOf(S.from), i1 = D.months.indexOf(S.to), n = i1 - i0 + 1; return i0 - n >= 0 ? [D.months[i0 - n], D.months[i0 - 1]] : null; };
+  const inP = (m) => { const p = prevRange(); return p && m >= p[0] && m <= p[1]; };
+  const prevLabel = () => { const p = prevRange(); return p ? `${ml(p[0])}${p[0] === p[1] ? '' : '–' + ml(p[1])} 대비` : ''; };
+
+  function init() {
+    const sf = document.querySelector('.side-foot .src-state');
+    sf.replaceChildren(el('i', live.length === 4 ? '' : 'off'), live.length === 4 ? '구글 시트 실시간 연동' : live.length ? `구글 시트 ${live.length}/4개 탭 연동` : '저장본 데이터 (2026-11-12 기준)');
+    sf.appendChild(el('br')); sf.appendChild(document.createTextNode(new Date().toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 불러옴'));
+    const b = document.querySelector('.banner');
+    if (problems.length) { b.hidden = false; b.className = 'banner err'; b.textContent = problems.join(' · ') + ' — 시트의 게시 주소와 1행 제목 칸을 확인해 주세요.'; }
+    const withPosts = [...new Set(D.posts.map((p) => p.month))].sort();
+    const last = withPosts.length ? withPosts[withPosts.length - 1] : D.months[D.months.length - 1];
+    const li = D.months.indexOf(last);
+    S.to = last; S.from = D.months[Math.max(0, li - 2)];
+    const f = document.querySelector('.r-from'), t = document.querySelector('.r-to');
+    const opts = (sel) => sel.replaceChildren(...D.months.map((m) => new Option(mdot(m), m)));
+    opts(f); opts(t); f.value = S.from; t.value = S.to;
+    f.addEventListener('change', () => { S.from = f.value; if (S.from > S.to) { S.to = S.from; t.value = S.to; } draw(); });
+    t.addEventListener('change', () => { S.to = t.value; if (S.to < S.from) { S.from = S.to; f.value = S.from; } draw(); });
+    document.querySelector('.dl').addEventListener('click', download);
+    document.querySelectorAll('[data-sort]').forEach((x) => x.addEventListener('click', () => { S.sort = x.dataset.sort; document.querySelectorAll('[data-sort]').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); drawContent(); }));
+    window.addEventListener('hashchange', route);
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
+    route();
+  }
+  function route() {
+    const p = location.hash.slice(1);
+    S.page = ['home', 'content', 'followers', 'ads', 'seeding'].includes(p) ? p : 'home';
+    document.querySelectorAll('.nav a').forEach((a) => (a.dataset.page === S.page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    document.querySelectorAll('.page').forEach((s) => (s.hidden = s.id !== S.page));
+    const titles = { home: '카페공명 브랜드 콘텐츠 통합 대시보드', content: '인스타그램 콘텐츠 성과', followers: '인스타그램 팔로워', ads: '메타 광고 성과', seeding: '인플루언서 시딩 성과' };
+    document.querySelector('.h-title').textContent = titles[S.page];
+    draw();
+  }
+
+  /* ---------- 집계 ---------- */
+  function contentAgg(test) {
+    const ps = D.posts.filter((p) => test(p.month) && p.has);
+    const s = (k) => d3.sum(ps, (p) => p[k] || 0);
+    const reach = s('reach'), inter = s('inter');
+    return { posts: ps.length, views: s('views'), reach, inter, likes: s('likes'), saves: s('saves'), shares: s('shares'), comments: s('comments'), er: reach ? inter / reach : null };
+  }
+  function folAgg(test) {
+    const fs = D.follow.filter((f) => test(ym(f.date)));
+    return { net: fs.length ? d3.sum(fs, (f) => f.follow - f.unfollow) : null, follow: d3.sum(fs, (f) => f.follow), unfollow: d3.sum(fs, (f) => f.unfollow), end: fs.length ? fs[fs.length - 1].followers : null, start: fs.length ? fs[0].followers : null, days: fs.length };
+  }
+  function adAgg(test) {
+    const as = D.ads.filter((a) => test(a.month));
+    const spend = d3.sum(as, (a) => a.spend), leads = d3.sum(as, (a) => a.leads), impr = d3.sum(as, (a) => a.impr);
+    const clicksEst = d3.sum(as, (a) => (a.ctr != null ? a.ctr * a.impr : 0));
+    return { n: as.length, spend, leads, impr, reach: d3.sum(as, (a) => a.reach), cpl: leads ? spend / leads : null, ctr: impr ? clicksEst / impr : null };
+  }
+  const seedViews = (test) => d3.sum(D.seed.filter((s) => test(s.month)), (s) => s.views || 0);
+  const series = (fn) => D.months.map((m) => ({ m, v: fn((x) => x === m) }));
+
+  /* ---------- KPI 카드 ---------- */
+  const ICON = {
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    play: '<path d="M7 4l13 8-13 8z"/>', heart: '<path d="M12 20s-7-4.4-9.3-8.6C1 8 3 4.5 6.5 4.5c2 0 3.4 1.2 4.1 2.4h2.8c.7-1.2 2.1-2.4 4.1-2.4C21 4.5 23 8 21.3 11.4 19 15.6 12 20 12 20z"/>',
+    bars: '<path d="M5 20V12M12 20V6M19 20V9"/>', user: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>',
+    won: '<circle cx="12" cy="12" r="9"/><path d="M7 9l2 7 3-6 3 6 2-7M6.5 12h11"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>', tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+    reach: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>', minus: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 11h6"/>', cursor: '<path d="M5 3l14 7-6 2-2 6z"/>',
+  };
+  function kpiCards(box, defs) {
+    box.replaceChildren(...defs.map((d) => {
+      const c = el('div', 'kpi');
+      const h = el('div', 'kpi-h'); const t = el('div', null, d.label); if (d.small) t.appendChild(el('small', null, d.small));
+      const ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ic.setAttribute('viewBox', '0 0 24 24'); ic.innerHTML = ICON[d.icon];
+      h.append(t, ic);
+      const v = el('div', 'kpi-v' + (d.value == null ? ' na' : ''), d.value == null ? '기록 없음' : d.fmt(d.value));
+      const dd = el('div', 'kpi-d');
+      if (d.value != null && d.prev != null && (d.rate ? true : d.prev !== 0)) {
+        const ch = d.rate ? d.value - d.prev : d.value / d.prev - 1;
+        const good = d.lowerBetter ? ch <= 0 : ch >= 0;
+        dd.className = 'kpi-d ' + (Math.abs(ch) < 1e-9 ? 'flat' : good ? 'up' : 'down');
+        dd.textContent = (ch >= 0 ? '▲ ' : '▼ ') + (d.rate ? (Math.abs(ch) * 100).toFixed(2) + '%p' : (Math.abs(ch) * 100).toFixed(1) + '%');
+        dd.appendChild(el('em', null, prevLabel()));
+      } else if (d.note) dd.appendChild(el('em', null, d.note));
+      c.append(h, v, dd);
+      if (d.spark) spark(c, d.spark);
+      return c;
+    }));
+  }
+  function spark(card, pts) {
+    const W = 140, H = 46;
+    const svg = d3.select(card).append('svg').attr('class', 'spark').attr('viewBox', `0 0 ${W} ${H}`).attr('preserveAspectRatio', 'none');
+    const valid = pts.filter((p) => p.v != null && !isNaN(p.v));
+    if (valid.length < 2) return;
+    const x = d3.scalePoint(pts.map((p) => p.m), [2, W - 2]), y = d3.scaleLinear([d3.min(valid, (p) => p.v) * 0.9, d3.max(valid, (p) => p.v) * 1.05 || 1], [H - 2, 4]);
+    const id = 'g' + Math.random().toString(36).slice(2);
+    const gr = svg.append('defs').append('linearGradient').attr('id', id).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+    gr.append('stop').attr('offset', 0).attr('stop-color', C.ig).attr('stop-opacity', 0.28); gr.append('stop').attr('offset', 1).attr('stop-color', C.ig).attr('stop-opacity', 0);
+    const line = d3.line().defined((p) => p.v != null).x((p) => x(p.m)).y((p) => y(p.v));
+    svg.append('path').datum(pts).attr('d', d3.area().defined((p) => p.v != null).x((p) => x(p.m)).y0(H).y1((p) => y(p.v))).attr('fill', `url(#${id})`);
+    svg.append('path').datum(pts).attr('d', line).attr('fill', 'none').attr('stroke', C.ig).attr('stroke-width', 2).attr('vector-effect', 'non-scaling-stroke').attr('stroke-linejoin', 'round');
+    const lastIn = [...valid].reverse().find((p) => inR(p.m));
+    if (lastIn) svg.append('circle').attr('cx', x(lastIn.m)).attr('cy', y(lastIn.v)).attr('r', 2.6).attr('fill', C.ig);
+  }
+
+  /* ---------- 차트 공통 ---------- */
+  const tipOf = (box) => { let t = box.querySelector('.tip'); if (!t) { t = el('div', 'tip'); box.appendChild(t); } return t; };
+  const showTip = (box, t, x, y, head, lines) => {
+    t.replaceChildren(el('div', 'h', head));
+    lines.forEach(([c, n, v]) => { const l = el('div'); if (c) { const i = el('i'); i.style.background = c; l.appendChild(i); } l.appendChild(document.createTextNode(`${n}  ${v}`)); t.appendChild(l); });
+    t.style.display = 'block'; t.style.left = Math.max(0, Math.min(box.clientWidth - t.offsetWidth, x - t.offsetWidth / 2)) + 'px'; t.style.top = Math.max(0, y - t.offsetHeight - 12) + 'px';
+  };
+  const axisStyle = (g) => g.attr('font-size', null).attr('font-family', null).call((g) => g.selectAll('text').attr('fill', '#8a7d72').style('font-size', '11px')).call((g) => g.selectAll('.tick line').attr('stroke', '#f1e8df')).call((g) => g.select('.domain').remove());
+  const tw = (svg, s) => { const t = svg.append('text').style('font-size', '11px').text(s); const w = t.node().getComputedTextLength(); t.remove(); return w; };
+  const clear = (box) => { box.querySelector('svg')?.remove(); box.querySelectorAll('.empty').forEach((e) => e.remove()); };
+  const empty = (box, txt) => { clear(box); box.appendChild(el('div', 'empty', txt)); };
+  const legend = (sel, items) => document.querySelector(sel).replaceChildren(...items.map(([n, c]) => { const s = el('span', null, n); s.style.setProperty('--c', c); return s; }));
+
+  function lineChart(box, months, sers, opt = {}) {
+    clear(box);
+    if (!sers.some((s) => s.vals.some((v) => v != null && v > 0))) return empty(box, opt.empty || '고른 기간에 기록이 없어요');
+    const W = box.clientWidth || 500, H = opt.h || 260, mb = 26;
+    const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`);
+    const max = d3.max(sers, (s) => d3.max(s.vals, (v) => v || 0)) || 1;
+    const y = d3.scaleLinear([0, max * 1.12], [H - mb, 10]).nice();
+    const mL = Math.ceil(d3.max(y.ticks(5), (t) => tw(svg, fmt(t)))) + 12;
+    const x = d3.scalePoint(months, [mL + 16, W - 16]);
+    svg.append('g').attr('transform', `translate(${mL},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - mL - 4)).tickFormat(fmt)).call(axisStyle);
+    svg.append('g').attr('transform', `translate(0,${H - mb})`).call(d3.axisBottom(x).tickSize(0).tickPadding(10).tickFormat((m) => (months.length > 6 && m.endsWith('-01')) || months[0] === m ? m.slice(2, 4) + '.' + ml(m) : ml(m))).call(axisStyle);
+    sers.forEach((s, si) => {
+      const pts = months.map((m, i) => ({ m, v: s.vals[i] }));
+      if (si === 0) {
+        const id = 'a' + Math.random().toString(36).slice(2);
+        const gr = svg.append('defs').append('linearGradient').attr('id', id).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+        gr.append('stop').attr('offset', 0).attr('stop-color', s.c).attr('stop-opacity', 0.16); gr.append('stop').attr('offset', 1).attr('stop-color', s.c).attr('stop-opacity', 0);
+        svg.append('path').datum(pts).attr('fill', `url(#${id})`).attr('d', d3.area().defined((d) => d.v != null).x((d) => x(d.m)).y0(H - mb).y1((d) => y(d.v)));
+      }
+      svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', s.c).attr('stroke-width', 2.5).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round').attr('d', d3.line().defined((d) => d.v != null).x((d) => x(d.m)).y((d) => y(d.v)));
+      svg.append('g').selectAll('circle').data(pts.filter((d) => d.v != null)).join('circle').attr('cx', (d) => x(d.m)).attr('cy', (d) => y(d.v)).attr('r', 5).attr('fill', s.c).attr('stroke', '#fff').attr('stroke-width', 2);
+    });
+    const t = tipOf(box);
+    svg.append('rect').attr('x', mL).attr('width', W - mL).attr('y', 0).attr('height', H - mb).attr('fill', 'transparent')
+      .on('mousemove', (e) => { const [px] = d3.pointer(e); const i = d3.minIndex(months, (m) => Math.abs(x(m) - px)); showTip(box, t, x(months[i]), 40, mdot(months[i]), sers.map((s) => [s.c, s.name, s.vals[i] == null ? '기록 없음' : fmt(Math.round(s.vals[i]))])); })
+      .on('mouseleave', () => (t.style.display = 'none'));
+  }
+
+  function combo(box, rows, o) {
+    clear(box);
+    if (!rows.some((r) => r.bar)) return empty(box, o.empty || '고른 기간에 기록이 없어요');
+    const W = box.clientWidth || 500, H = 260, mb = 26;
+    const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`);
+    const yL = d3.scaleLinear([0, (d3.max(rows, (r) => Math.max(r.bar || 0, o.right ? 0 : r.line || 0)) || 1) * 1.12], [H - mb, 10]).nice();
+    const yR = o.right ? d3.scaleLinear([0, (d3.max(rows, (r) => r.line || 0) || 1) * 1.2], [H - mb, 10]).nice() : yL;
+    const mL = Math.ceil(d3.max(yL.ticks(5), (t) => tw(svg, kor(t)))) + 12;
+    const mR = o.right ? Math.ceil(d3.max(yR.ticks(5), (t) => tw(svg, o.rf(t)))) + 12 : 8;
+    const x = d3.scaleBand(rows.map((r) => r.m), [mL, W - mR]).paddingInner(0.35).paddingOuter(0.2);
+    svg.append('g').attr('transform', `translate(${mL},0)`).call(d3.axisLeft(yL).ticks(5).tickSize(-(W - mL - mR)).tickFormat(kor)).call(axisStyle);
+    if (o.right) svg.append('g').attr('transform', `translate(${W - mR},0)`).call(d3.axisRight(yR).ticks(5).tickSize(0).tickPadding(8).tickFormat(o.rf)).call(axisStyle);
+    svg.append('g').attr('transform', `translate(0,${H - mb})`).call(d3.axisBottom(x).tickSize(0).tickPadding(10).tickFormat(ml)).call(axisStyle);
+    const bw = Math.min(34, x.bandwidth());
+    svg.append('g').selectAll('rect').data(rows.filter((r) => r.bar)).join('rect').attr('x', (r) => x(r.m) + (x.bandwidth() - bw) / 2).attr('width', bw).attr('y', (r) => yL(r.bar)).attr('height', (r) => yL(0) - yL(r.bar)).attr('rx', (r) => Math.min(8, (yL(0) - yL(r.bar)) / 2)).attr('fill', o.bc);
+    const cx = (r) => x(r.m) + x.bandwidth() / 2; const lp = rows.filter((r) => r.line != null);
+    svg.append('path').datum(lp).attr('fill', 'none').attr('stroke', o.lc).attr('stroke-width', 2.5).attr('stroke-linejoin', 'round').attr('d', d3.line().x(cx).y((r) => yR(r.line)));
+    svg.append('g').selectAll('circle').data(lp).join('circle').attr('cx', cx).attr('cy', (r) => yR(r.line)).attr('r', 4.5).attr('fill', o.lc).attr('stroke', '#fff').attr('stroke-width', 2);
+    const t = tipOf(box);
+    svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.m) - (x.step() - x.bandwidth()) / 2).attr('width', x.step()).attr('y', 0).attr('height', H - mb).attr('fill', 'transparent')
+      .on('mousemove', (e, r) => showTip(box, t, cx(r), yL(r.bar || 0), mdot(r.m), o.tip(r))).on('mouseleave', () => (t.style.display = 'none'));
+  }
+
+  /* ---------- 페이지: 대시보드 ---------- */
+  function heroImgs() {
+    const box = document.querySelector('.hero-imgs');
+    const top = D.posts.filter((p) => inR(p.month) && p.has).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 3);
+    const pick = top.length ? top : D.posts.slice(-3);
+    box.replaceChildren(...pick.map((p, i) => { const im = el('img'); im.src = p.thumb; im.alt = ''; im.style.setProperty('--rot', [-6, 3, -2][i] + 'deg'); im.onerror = () => im.remove(); return im; }));
+  }
+  function drawHome() {
+    const cur = contentAgg(inR), prv = prevRange() ? contentAgg(inP) : null;
+    const fc = folAgg(inR), fp = prevRange() ? folAgg(inP) : null;
+    const sp = (k) => series((t) => { const a = contentAgg(t); return a.posts ? a[k] : null; });
+    kpiCards(document.querySelector('.home-kpis'), [
+      { label: '총 조회수', icon: 'play', value: cur.posts ? cur.views : null, prev: prv && prv.posts ? prv.views : null, fmt, spark: sp('views'), note: `콘텐츠 ${cur.posts}건` },
+      { label: '총 도달', icon: 'eye', value: cur.posts ? cur.reach : null, prev: prv && prv.posts ? prv.reach : null, fmt, spark: sp('reach') },
+      { label: '총 참여수', small: '좋아요·댓글·저장·공유', icon: 'heart', value: cur.posts ? cur.inter : null, prev: prv && prv.posts ? prv.inter : null, fmt, spark: sp('inter') },
+      { label: '평균 참여율 (ER)', small: '참여수 ÷ 도달', icon: 'bars', value: cur.er, prev: prv ? prv.er : null, fmt: (v) => pct(v), rate: true, spark: sp('er') },
+      { label: '신규 팔로워', small: '팔로우 − 팔로우 취소', icon: 'user', value: fc.net, prev: fp ? fp.net : null, fmt: (v) => (v > 0 ? '+' : '') + fmt(v), spark: series((t) => folAgg(t).net), note: fc.end != null ? '현재 ' + fmt(fc.end) + '명' : '' },
+    ]);
+    // 채널 비교
+    const ms = monthsIn();
+    const chans = [
+      { key: 'ig', name: '인스타그램', c: C.ig, f: (t) => contentAgg(t).views, icon: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".8"/>' },
+      { key: 'seed', name: '인플루언서 시딩', c: C.seed, f: seedViews, icon: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>' },
+      { key: 'ad', name: '메타 광고(노출)', c: C.ad, f: (t) => adAgg(t).impr, icon: '<path d="M3 11v2a2 2 0 0 0 2 2h2l5 4V5L7 9H5a2 2 0 0 0-2 2z"/>' },
+    ];
+    legend('.lg-chan', chans.map((c) => [c.name, c.c]));
+    lineChart(document.getElementById('c-chan'), ms, chans.map((c) => ({ name: c.name, c: c.c, vals: ms.map((m) => { const v = c.f((x) => x === m); return v || null; }) })), { empty: '고른 기간에 채널 기록이 없어요' });
+    const list = document.querySelector('.chan-list');
+    list.replaceChildren(el('h3', null, '채널별 누적 조회·노출'), ...chans.map((c) => {
+      const v = c.f(inR), p = prevRange() ? c.f(inP) : null;
+      const row = el('div', 'ch'); const ic = el('div', 'ch-ic'); ic.style.setProperty('--c', c.c);
+      const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = c.icon; ic.appendChild(s);
+      const tx = el('div'); tx.appendChild(el('small', null, c.name)); const b = el('b', null, v ? fmt(Math.round(v)) : '—'); tx.appendChild(b);
+      if (v && p) { const ch = v / p - 1; tx.appendChild(el('span', 'd ' + (ch >= 0 ? 'up' : 'down'), (ch >= 0 ? '▲ ' : '▼ ') + (Math.abs(ch) * 100).toFixed(1) + '%')); }
+      else if (!v) tx.appendChild(el('span', 'd flat', '이 기간 없음'));
+      row.append(ic, tx); return row;
+    }));
+    // TOP5
+    const top = D.posts.filter((p) => inR(p.month) && p.has).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5);
+    const tb = document.querySelector('.home-top');
+    if (!top.length) tb.replaceChildren(el('div', 'empty', '고른 기간에 성과가 기록된 콘텐츠가 없어요'));
+    else tb.replaceChildren(...top.map((p, i) => postCard(p, i + 1)));
+    // 유형별
+    const groups = d3.groups(D.posts.filter((p) => inR(p.month) && p.has), (p) => p.type.replace(/\s*[①-⑩0-9]+\s*$/, '').replace(/\s/g, ''));
+    const rows = groups.map(([t, ps]) => ({ t, n: ps.length, avg: d3.mean(ps, (p) => p.views || 0), er: d3.sum(ps, (p) => p.reach) ? d3.sum(ps, (p) => p.inter) / d3.sum(ps, (p) => p.reach) : null })).sort((a, b) => b.avg - a.avg);
+    const tbx = document.querySelector('.type-bars'); const mx = d3.max(rows, (r) => r.avg) || 1;
+    tbx.replaceChildren(...(rows.length ? rows.map((r, i) => { const d = el('div', 'mrow'); d.append(el('span', null, r.t)); const b = el('div', 'bar'); const f = el('i'); f.style.width = (r.avg / mx) * 100 + '%'; f.style.setProperty('--c', [C.ig, C.seed, C.ad, '#b98a6a'][i % 4]); b.appendChild(f); d.append(b, el('b', null, `${kor(r.avg)} (${pct(r.er, 1)}) · ${r.n}건`)); return d; }) : [el('div', 'empty', '고른 기간에 기록이 없어요')]));
+    // 팔로워 미니
+    const fs = D.follow.filter((f) => inR(ym(f.date)));
+    followerLine(document.getElementById('c-fol-mini'), fs, 190);
+    // 광고 요약
+    const a = adAgg(inR);
+    const st = document.querySelector('.ad-mini-stats');
+    st.replaceChildren(...[['지출', a.n ? kor(a.spend) : '—'], ['인입수', a.n ? fmt(a.leads) + '건' : '—'], ['CPL', a.n ? won(a.cpl) : '—']].map(([k, v]) => { const d = el('div'); d.append(el('small', null, k), el('b', null, v)); return d; }));
+    const as = D.ads.filter((x) => inR(x.month)).sort((x, y) => y.leads - x.leads).slice(0, 4); const mxl = d3.max(as, (x) => x.leads) || 1;
+    document.querySelector('.ad-mini-bars').replaceChildren(...(as.length ? as.map((x) => { const d = el('div', 'mrow'); d.style.gridTemplateColumns = 'minmax(0,1.4fr) minmax(0,1fr) auto'; const n = el('span', null, ml(x.month) + ' · ' + x.name.replace(/\(잠재고객\)/, '').replace(/^\d{6}-\d{4,6}\s*/, '').trim()); n.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; const b = el('div', 'bar'); const f = el('i'); f.style.width = (x.leads / mxl) * 100 + '%'; f.style.setProperty('--c', C.ad); b.appendChild(f); d.append(n, b, el('b', null, x.leads + '건')); return d; }) : [el('div', 'empty', '고른 기간에 시작한 캠페인이 없어요')]));
+  }
+  function postCard(p, rank) {
+    const a = el('div', 'post');
+    const th = el('div', 'thumb');
+    const im = el('img'); im.src = p.thumb; im.alt = p.name; im.loading = 'lazy';
+    im.onerror = () => { im.remove(); th.prepend(el('div', 'ph', p.name)); };
+    th.appendChild(im);
+    if (rank) th.appendChild(el('span', 'rank', rank));
+    th.appendChild(el('span', 'badge', '▶ ' + kor(p.views)));
+    a.append(th, el('b', null, p.name), el('small', null, ddot(p.date).slice(5) + ' · ' + p.type.replace(/\s*[①-⑩]$/, '')));
+    return a;
+  }
+  function followerLine(box, fs, h = 260) {
+    clear(box);
+    if (fs.length < 2) return empty(box, '고른 기간에 팔로워 기록이 없어요');
+    const W = box.clientWidth || 400, H = h, mb = 24;
+    const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`);
+    const pts = fs.map((f) => ({ d: new Date(f.date), v: f.followers, f }));
+    const y = d3.scaleLinear([d3.min(pts, (p) => p.v) * 0.995, d3.max(pts, (p) => p.v) * 1.003], [H - mb, 10]).nice();
+    const mL = Math.ceil(d3.max(y.ticks(4), (t) => tw(svg, fmt(t)))) + 12;
+    const x = d3.scaleUtc(d3.extent(pts, (p) => p.d), [mL + 6, W - 10]);
+    svg.append('g').attr('transform', `translate(${mL},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - mL - 4)).tickFormat(fmt)).call(axisStyle);
+    svg.append('g').attr('transform', `translate(0,${H - mb})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 90))).tickSize(0).tickPadding(8).tickFormat(d3.utcFormat('%-m/%-d'))).call(axisStyle);
+    const id = 'f' + Math.random().toString(36).slice(2);
+    const gr = svg.append('defs').append('linearGradient').attr('id', id).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+    gr.append('stop').attr('offset', 0).attr('stop-color', C.ig).attr('stop-opacity', 0.22); gr.append('stop').attr('offset', 1).attr('stop-color', C.ig).attr('stop-opacity', 0);
+    svg.append('path').datum(pts).attr('fill', `url(#${id})`).attr('d', d3.area().x((p) => x(p.d)).y0(H - mb).y1((p) => y(p.v)));
+    svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', C.ig).attr('stroke-width', 2.5).attr('d', d3.line().x((p) => x(p.d)).y((p) => y(p.v)));
+    const t = tipOf(box); const dot = svg.append('circle').attr('r', 5).attr('fill', C.ig).attr('stroke', '#fff').attr('stroke-width', 2).attr('opacity', 0);
+    svg.append('rect').attr('x', mL).attr('width', W - mL).attr('y', 0).attr('height', H - mb).attr('fill', 'transparent')
+      .on('mousemove', (e) => { const [px] = d3.pointer(e); const p = pts[d3.minIndex(pts, (q) => Math.abs(x(q.d) - px))]; dot.attr('cx', x(p.d)).attr('cy', y(p.v)).attr('opacity', 1); showTip(box, t, x(p.d), y(p.v), ddot(p.f.date), [[C.ig, '팔로워', fmt(p.v)], [null, '팔로우', '+' + fmt(p.f.follow)], [null, '팔로우 취소', fmt(p.f.unfollow)]]); })
+      .on('mouseleave', () => { t.style.display = 'none'; dot.attr('opacity', 0); });
+  }
+
+  /* ---------- 페이지: 콘텐츠 ---------- */
+  function drawContent() {
+    const cur = contentAgg(inR), prv = prevRange() ? contentAgg(inP) : null;
+    kpiCards(document.querySelector('.content-kpis'), [
+      { label: '발행 콘텐츠', icon: 'tag', value: D.posts.filter((p) => inR(p.month)).length || null, prev: prv ? D.posts.filter((p) => inP(p.month)).length : null, fmt: (v) => v + '건' },
+      { label: '총 조회수', icon: 'play', value: cur.posts ? cur.views : null, prev: prv && prv.posts ? prv.views : null, fmt, note: cur.posts ? '콘텐츠당 ' + kor(cur.views / cur.posts) : '' },
+      { label: '총 도달', icon: 'eye', value: cur.posts ? cur.reach : null, prev: prv && prv.posts ? prv.reach : null, fmt },
+      { label: '평균 참여율 (ER)', icon: 'bars', value: cur.er, prev: prv ? prv.er : null, fmt: (v) => pct(v), rate: true },
+    ]);
+    const ms = monthsIn();
+    const rows = ms.map((m) => { const a = contentAgg((x) => x === m); return { m, a, bar: a.posts ? a.views : null, line: a.posts ? a.reach : null }; });
+    legend('.lg-cm', [['조회수', C.ig], ['도달', C.ad]]);
+    combo(document.getElementById('c-content-month'), rows, { bc: C.ig, lc: C.ad, tip: (r) => [[C.ig, '조회수', fmt(r.a.views)], [C.ad, '도달', fmt(r.a.reach)], [null, '콘텐츠', r.a.posts + '건']] });
+    legend('.lg-ce', [['참여수', C.seed], ['참여율', C.ig]]);
+    combo(document.getElementById('c-content-er'), rows.map((r) => ({ ...r, bar: r.a.posts ? r.a.inter : null, line: r.a.er })), { bc: C.seed, lc: C.ig, right: true, rf: d3.format('.1%'), tip: (r) => [[C.seed, '참여수', fmt(r.a.inter)], [C.ig, '참여율', pct(r.a.er)], [null, '저장', fmt(r.a.saves)], [null, '공유', fmt(r.a.shares)]] });
+    const ps = D.posts.filter((p) => inR(p.month)).sort((a, b) => S.sort === 'date' ? (a.date < b.date ? 1 : -1) : S.sort === 'er' ? (b.er || 0) - (a.er || 0) : (b.views || 0) - (a.views || 0));
+    const mx = d3.max(ps, (p) => p.views || 0) || 1;
+    const tb = document.querySelector('.t-posts tbody');
+    if (!ps.length) { const tr = el('tr'); const td = el('td', 'na', '고른 기간에 콘텐츠가 없어요'); td.colSpan = 10; td.style.textAlign = 'center'; tr.appendChild(td); return tb.replaceChildren(tr); }
+    tb.replaceChildren(...ps.map((p) => {
+      const tr = el('tr'); const t = el('td', 'w'); const w = el('div', 'tt'); const im = el('img'); im.src = p.thumb; im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.replaceWith(el('span', 'tph')); w.append(im, el('span', null, p.name)); t.appendChild(w);
+      const ty = el('td', 'l wide-col'); ty.appendChild(el('span', 'tag', p.type));
+      const v = el('td'); if (p.views != null) { const cb = el('span', 'cb'); const i = el('i'); i.style.width = Math.max(2, (p.views / mx) * 56) + 'px'; cb.append(i, el('span', null, fmt(p.views))); v.appendChild(cb); } else { v.textContent = '—'; v.className = 'na'; }
+      const n = (x) => (x == null ? '—' : fmt(x));
+      tr.append(t, ty, el('td', 'l', ddot(p.date)), v, el('td', null, n(p.reach)), el('td', 'wide-col', n(p.likes)), el('td', 'wide-col', n(p.saves)), el('td', 'wide-col', n(p.shares)), el('td', null, p.has ? fmt(p.inter) : '—'), el('td', null, pct(p.er)));
+      return tr;
+    }));
+  }
+
+  /* ---------- 페이지: 팔로워 ---------- */
+  function drawFollowers() {
+    const c = folAgg(inR), p = prevRange() ? folAgg(inP) : null;
+    kpiCards(document.querySelector('.fol-kpis'), [
+      { label: '현재 팔로워', small: '기간 마지막 기록', icon: 'user', value: c.end, prev: p ? p.end : null, fmt: (v) => fmt(v) + '명' },
+      { label: '신규 팔로워', small: '팔로우 − 팔로우 취소', icon: 'user', value: c.net, prev: p ? p.net : null, fmt: (v) => (v > 0 ? '+' : '') + fmt(v) },
+      { label: '팔로우', icon: 'heart', value: c.days ? c.follow : null, prev: p && p.days ? p.follow : null, fmt },
+      { label: '일평균 증가', icon: 'bars', value: c.days ? c.net / c.days : null, prev: p && p.days ? p.net / p.days : null, fmt: (v) => d3.format('+.1f')(v) + '명' },
+    ]);
+    followerLine(document.getElementById('c-fol'), D.follow.filter((f) => inR(ym(f.date))));
+    const ms = monthsIn();
+    combo(document.getElementById('c-fol-month'), ms.map((m) => { const a = folAgg((x) => x === m); return { m, a, bar: a.days ? a.net : null, line: null }; }), { bc: C.ig, lc: C.ig, tip: (r) => [[C.ig, '순증', (r.a.net > 0 ? '+' : '') + fmt(r.a.net)], [null, '월말 팔로워', fmt(r.a.end)], [null, '기록 일수', r.a.days + '일']] });
+  }
+
+  /* ---------- 페이지: 메타 광고 ---------- */
+  function drawAds() {
+    const c = adAgg(inR), p = prevRange() ? adAgg(inP) : null;
+    kpiCards(document.querySelector('.ad-kpis'), [
+      { label: '광고 지출', icon: 'won', value: c.n ? c.spend : null, prev: p && p.n ? p.spend : null, fmt: (v) => kor(v) + '원', note: `캠페인 ${c.n}개` },
+      { label: '인입수', small: '잠재고객 DB', icon: 'inbox', value: c.n ? c.leads : null, prev: p && p.n ? p.leads : null, fmt: (v) => fmt(v) + '건' },
+      { label: 'CPL', small: '인입 1건당 비용', icon: 'tag', value: c.cpl, prev: p ? p.cpl : null, fmt: won, lowerBetter: true },
+      { label: '노출', icon: 'eye', value: c.n ? c.impr : null, prev: p && p.n ? p.impr : null, fmt },
+      { label: '도달', icon: 'reach', value: c.n ? c.reach : null, prev: p && p.n ? p.reach : null, fmt },
+      { label: '평균 클릭률', small: '노출 가중 평균', icon: 'cursor', value: c.ctr, prev: p ? p.ctr : null, fmt: (v) => pct(v), rate: true },
+    ]);
+    const as = D.ads.filter((a) => inR(a.month)).sort((a, b) => b.leads - a.leads);
+    const mx = d3.max(as, (a) => a.leads) || 1;
+    const tb = document.querySelector('.t-ads tbody');
+    if (!as.length) { const tr = el('tr'); const td = el('td', 'na', '고른 기간에 시작한 캠페인이 없어요'); td.colSpan = 8; td.style.textAlign = 'center'; tr.appendChild(td); tb.replaceChildren(tr); }
+    else tb.replaceChildren(...as.map((a) => {
+      const tr = el('tr'); const l = el('td'); const cb = el('span', 'cb'); const i = el('i'); i.style.width = Math.max(2, (a.leads / mx) * 50) + 'px'; i.style.setProperty('--c', C.ad); cb.append(i, el('span', null, fmt(a.leads) + '건')); l.appendChild(cb);
+      tr.append(el('td', 'w', a.name), el('td', 'l wide-col', ddot(a.start).slice(2) + ' ~ ' + ddot(a.end).slice(2)), el('td', null, won(a.spend)), l, el('td', null, a.leads ? won(a.spend / a.leads) : '—'), el('td', 'wide-col', fmt(a.impr)), el('td', 'wide-col', fmt(a.reach)), el('td', null, pct(a.ctr)));
+      return tr;
+    }));
+    const g = document.querySelector('.ad-gallery');
+    g.replaceChildren(...(D.creatives.length ? D.creatives.map((c) => { const f = el('figure'); const im = el('img'); im.src = c.file; im.alt = c.campaign; im.loading = 'lazy'; const cap = el('figcaption', null, c.campaign); cap.appendChild(el('small', null, ddot(c.date) + ' · ' + c.type)); f.append(im, cap); return f; }) : [el('div', 'empty', '등록된 광고 소재 이미지가 없어요')]));
+  }
+
+  /* ---------- 페이지: 시딩 ---------- */
+  const PC = { 인스타그램: C.ig, 유튜브: '#d6453d', 틱톡: '#2b211b', 네이버: '#2f9e6b' };
+  function drawSeeding() {
+    const camps = d3.groups(D.seed, (s) => s.campaign + '|' + s.cym).map(([k, rows]) => ({ name: k.split('|')[0], ym: k.split('|')[1], rows, n: rows.length, measured: rows.filter((r) => r.views != null).length, views: d3.sum(rows, (r) => r.views || 0), likes: d3.sum(rows, (r) => r.likes || 0), comments: d3.sum(rows, (r) => r.comments || 0) })).sort((a, b) => (a.ym < b.ym ? -1 : 1));
+    const cc = (i) => [C.seed, C.ig, C.ad, '#b98a6a'][i % 4];
+    document.querySelector('.seed-camps').replaceChildren(...(camps.length ? camps.map((c, i) => {
+      const d = el('div', 'camp'); d.style.setProperty('--c', cc(i));
+      d.append(el('h3', null, c.name), el('small', null, mdot(c.ym) + ` · 게시물 ${c.n}개`));
+      const s = el('div', 'stat3'); [['조회수', c.measured ? kor(c.views) : '미기록'], ['좋아요', c.measured ? kor(c.likes) : '—'], ['게시물당 조회', c.measured ? kor(c.views / c.measured) : '—']].forEach(([k, v]) => { const x = el('div'); x.append(el('small', null, k), el('b', null, v)); s.appendChild(x); });
+      d.appendChild(s); return d;
+    }) : [el('div', 'empty', '시딩 기록이 없어요')]));
+    const plats = [...new Set(D.seed.map((s) => s.platform))];
+    legend('.lg-seed', plats.map((p) => [p, PC[p] || C.ad]));
+    const box = document.getElementById('c-seed'); clear(box);
+    const mc = camps.filter((c) => c.measured);
+    if (!mc.length) empty(box, '조회수가 기록된 시딩이 없어요');
+    else {
+      const W = box.clientWidth || 500, H = 260, mb = 40;
+      const svg = d3.select(box).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`);
+      const data = mc.map((c) => { const o = { c }; plats.forEach((p) => (o[p] = d3.sum(c.rows.filter((r) => r.platform === p), (r) => r.views || 0))); return o; });
+      const st = d3.stack().keys(plats)(data);
+      const y = d3.scaleLinear([0, d3.max(st[st.length - 1], (d) => d[1]) * 1.1], [H - mb, 10]).nice();
+      const mL = Math.ceil(d3.max(y.ticks(5), (t) => tw(svg, kor(t)))) + 12;
+      const x = d3.scaleBand(mc.map((c) => c.name + c.ym), [mL, W - 8]).padding(0.4);
+      svg.append('g').attr('transform', `translate(${mL},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - mL - 8)).tickFormat(kor)).call(axisStyle);
+      const xa = svg.append('g').attr('transform', `translate(0,${H - mb})`).call(d3.axisBottom(x).tickSize(0).tickPadding(8).tickFormat((k) => { const c = mc.find((q) => q.name + q.ym === k); return c.name.replace(' 시딩', ''); })).call(axisStyle);
+      xa.selectAll('.tick').append('text').attr('y', 26).attr('fill', '#8a7d72').style('font-size', '10px').attr('text-anchor', 'middle').text((k) => mdot(mc.find((q) => q.name + q.ym === k).ym));
+      const bw = Math.min(64, x.bandwidth());
+      svg.append('g').selectAll('g').data(st).join('g').attr('fill', (s) => PC[s.key] || C.ad).selectAll('rect').data((s) => s).join('rect')
+        .attr('x', (d) => x(d.data.c.name + d.data.c.ym) + (x.bandwidth() - bw) / 2).attr('width', bw).attr('y', (d) => y(d[1])).attr('height', (d) => Math.max(0, y(d[0]) - y(d[1])));
+      const t = tipOf(box);
+      svg.append('g').selectAll('rect').data(data).join('rect').attr('x', (d) => x(d.c.name + d.c.ym)).attr('width', x.bandwidth()).attr('y', 0).attr('height', H - mb).attr('fill', 'transparent')
+        .on('mousemove', (e, d) => showTip(box, t, x(d.c.name + d.c.ym) + x.bandwidth() / 2, y(d.c.views), d.c.name + ' · ' + mdot(d.c.ym), [...plats.filter((p) => d[p]).map((p) => [PC[p] || C.ad, p, fmt(d[p])]), [null, '합계', fmt(d.c.views)]])).on('mouseleave', () => (t.style.display = 'none'));
+    }
+    const pg = d3.rollups(D.seed, (v) => ({ n: v.length, views: d3.sum(v, (r) => r.views || 0) }), (r) => r.platform).sort((a, b) => b[1].views - a[1].views);
+    const mxv = d3.max(pg, (p) => p[1].views) || 1;
+    document.querySelector('.seed-plat').replaceChildren(...pg.map(([p, v]) => { const d = el('div', 'mrow'); const b = el('div', 'bar'); const f = el('i'); f.style.width = (v.views / mxv) * 100 + '%'; f.style.setProperty('--c', PC[p] || C.ad); b.appendChild(f); d.append(el('span', null, p), b, el('b', null, `${kor(v.views)} · ${v.n}개`)); return d; }));
+    const fl = document.querySelector('.seed-filter');
+    const names = ['전체', ...camps.map((c) => c.name)];
+    if (!names.includes(S.seedCamp)) S.seedCamp = '전체';
+    fl.replaceChildren(...names.map((n) => { const b = el('button', null, n.replace(' 시딩', '')); b.type = 'button'; b.setAttribute('aria-pressed', String(n === S.seedCamp)); b.addEventListener('click', () => { S.seedCamp = n; drawSeeding(); }); return b; }));
+    const rows = D.seed.filter((s) => S.seedCamp === '전체' || s.campaign === S.seedCamp).sort((a, b) => (b.views || -1) - (a.views || -1));
+    const mx = d3.max(rows, (r) => r.views || 0) || 1;
+    document.querySelector('.t-seed tbody').replaceChildren(...rows.map((r) => {
+      const tr = el('tr'); const a = el('td', 'l');
+      if (r.link) { const x = el('a', null, r.account); x.href = r.link; x.target = '_blank'; x.rel = 'noopener'; x.style.color = 'inherit'; a.appendChild(x); } else a.textContent = r.account;
+      const v = el('td', r.views == null ? 'na' : null);
+      if (r.views != null) { const cb = el('span', 'cb'); const i = el('i'); i.style.width = Math.max(2, (r.views / mx) * 56) + 'px'; i.style.setProperty('--c', PC[r.platform] || C.seed); cb.append(i, el('span', null, fmt(r.views))); v.appendChild(cb); } else v.textContent = '—';
+      const n = (x) => (x == null ? '—' : fmt(x));
+      tr.append(a, el('td', 'l', r.campaign.replace(' 시딩', '') + (r.theme ? ' · ' + r.theme : '')), el('td', 'l wide-col', r.platform), el('td', 'l wide-col', r.branch || '—'), el('td', 'l', r.date ? ddot(r.date).slice(2) : '—'), v, el('td', r.likes == null ? 'na' : null, n(r.likes)), el('td', 'wide-col' + (r.comments == null ? ' na' : ''), n(r.comments)));
+      return tr;
+    }));
+  }
+
+  /* ---------- 다운로드 ---------- */
+  function download() {
+    const ms = monthsIn();
+    const head = ['월', '콘텐츠 수', '조회수', '도달', '참여수', '참여율', '신규 팔로워', '월말 팔로워', '광고 지출', '광고 인입수', '광고 노출', '시딩 조회수'];
+    const rows = ms.map((m) => { const t = (x) => x === m; const c = contentAgg(t), f = folAgg(t), a = adAgg(t); return [m, c.posts, c.views, c.reach, c.inter, c.er == null ? '' : (c.er * 100).toFixed(2) + '%', f.net ?? '', f.end ?? '', a.spend, a.leads, a.impr, seedViews(t)]; });
+    const csv = '﻿' + [head, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const b = new Blob([csv], { type: 'text/csv;charset=utf-8' }); const u = URL.createObjectURL(b);
+    const a = document.createElement('a'); a.href = u; a.download = `카페공명_대시보드_${S.from}_${S.to}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }
+
+  function draw() {
+    if (!S.from) return;
+    heroImgs();
+    ({ home: drawHome, content: drawContent, followers: drawFollowers, ads: drawAds, seeding: drawSeeding })[S.page]();
+  }
+})();
+</script>
+</body>
+</html>
