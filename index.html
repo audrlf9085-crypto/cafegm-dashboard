@@ -8,19 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <script src="d3.v7.min.js"></script>
 <script>
-/* ===================================================================
-   ▼▼ 구글 시트 연결 ▼▼
-   구글 시트 [파일 → 공유 → 웹에 게시]에서 아래 4개 탭을 하나씩 골라
-   형식 '쉼표로 구분된 값(.csv)'으로 게시한 주소를 따옴표 안에 붙여 넣으세요.
-   비워 둔 칸은 data 폴더의 저장본(2026-11-12 기준)을 씁니다.
-   =================================================================== */
-window.SHEET = {
-  content: '',  // 1. 채널 운영 - 콘텐츠 성과 분석 (raw data)
-  plan: '',     // 1. 채널 운영 - 콘텐츠 발행안
-  ads: '',      // 2. 퍼포먼스 - 메타광고(잠재고객DB)
-  seeding: ''   // 3. 인플루언서 시딩
-};
-/* ▲▲ 여기까지만 고치면 됩니다 ▲▲ */
+window.SHEET = {content: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vT47yD2tIij0wbY7rZomyGCnK4eYm0nvpuoxFXP2L3OaHjBX9AIT9f4F4MRzjxgJYSmiGu1-7NYIC1x/pub?gid=1470205655&single=true&output=csv', plan:'', ads:'', seeding:''};
 </script>
 <style>
   :root {
@@ -314,7 +302,7 @@ window.SHEET = {
         const pd = ymd(r[P.pub]), title = clean(r[P.title]);
         if (pd && title) {
           const g = (k) => (P[k] >= 0 ? num(r[P[k]]) : null);
-          const o = { date: pd, month: ym(pd), type: title, views: g('views'), reach: g('reach'), likes: g('likes'), comments: g('comments'), shares: g('shares'), saves: g('saves') };
+          const o = { date: pd, sheetTitle: clean(r[h.indexOf('콘텐츠 명')] || ''), month: ym(pd), type: title, views: g('views'), reach: g('reach'), likes: g('likes'), comments: g('comments'), shares: g('shares'), saves: g('saves') };
           o.inter = ['likes', 'comments', 'shares', 'saves'].reduce((s, k) => s + (o[k] || 0), 0);
           o.has = o.views != null || o.reach != null;
           posts.push(o);
@@ -390,9 +378,27 @@ window.SHEET = {
   const SRC = window.SHEET || {};
   const LOCAL = { content: 'data/content.csv', plan: 'data/plan.csv', ads: 'data/ads.csv', seeding: 'data/seeding.csv' };
   const bust = (u) => u + (u.includes('?') ? '&' : '?') + 't=' + Date.now();
-  const load = (k) => fetch(bust(SRC[k] || LOCAL[k])).then((r) => { if (!r.ok) throw new Error(k + ' ' + r.status); return r.text(); }).then((t) => d3.csvParseRows(t));
+  async function readGrid(url){
+    const r=await fetch(bust(url),{signal:AbortSignal.timeout(15000),credentials:'omit'});
+    if(!r.ok) throw Error('HTTP '+r.status);
+    return d3.csvParseRows((await r.text()).replace(/^\uFEFF/,''));
+  }
+  async function load(k){
+    if(k==='content' && SRC.content){
+      try{
+        const rows=await readGrid(SRC.content);
+        const h=rows[0].map(clean);
+        if(!['일자','팔로우','팔로우 취소','팔로워(누적)','발행 일자','콘텐츠 내용','도달수','좋아요','댓글','공유','저장','조회수','콘텐츠 명'].every(n=>h.includes(n))) throw Error();
+        const c=parseContent(rows);
+        if(!c.posts.some(p=>p.has)||!c.follow.length) throw Error();
+        linked=true;
+        return rows;
+      }catch(e){problems.push('시트 연결 또는 형식 오류로 2026-11-12 저장본을 표시합니다');}
+    }
+    return readGrid(LOCAL[k]);
+  }
   const D = { posts: [], follow: [], ads: [], seed: [], plan: [], creatives: [], months: [] };
-  const live = Object.keys(LOCAL).filter((k) => SRC[k]);
+  let linked=false;
   const problems = [];
 
   Promise.allSettled([load('content'), load('plan'), load('ads'), load('seeding'), fetch('thumbs/ads.json').then((r) => (r.ok ? r.json() : []))]).then((res) => {
@@ -408,7 +414,7 @@ window.SHEET = {
       const same = D.plan.filter((x) => x.date === p.date);
       const m = same.find((x) => norm(x.type) === norm(p.type)) || same[0];
       const k = p.date.slice(2).replaceAll('-', '');
-      return { ...p, name: m ? m.name : p.type, caption: m ? m.caption : '', thumb: `thumbs/c-${k}.jpg`, er: p.reach ? p.inter / p.reach : null };
+      return { ...p, name: p.sheetTitle || (m ? m.name : p.type), caption: m ? m.caption : '', thumb: `thumbs/c-${k}.jpg`, er: p.reach ? p.inter / p.reach : null };
     }).sort((a, b) => (a.date < b.date ? -1 : 1));
     const ms = new Set([...D.posts.map((p) => p.month), ...D.follow.map((f) => ym(f.date)), ...D.ads.map((a) => a.month), ...D.seed.map((s) => s.month)]);
     const all = [...ms].filter(Boolean).sort();
@@ -427,7 +433,7 @@ window.SHEET = {
 
   function init() {
     const sf = document.querySelector('.side-foot .src-state');
-    sf.replaceChildren(el('i', live.length === 4 ? '' : 'off'), live.length === 4 ? '구글 시트 실시간 연동' : live.length ? `구글 시트 ${live.length}/4개 탭 연동` : '저장본 데이터 (2026-11-12 기준)');
+    sf.replaceChildren(el('i',linked?'':'off'),linked?'콘텐츠·팔로워 시트 연동 · 광고·시딩 2026-11-12 저장본':'저장본 데이터 (2026-11-12 기준)');
     sf.appendChild(el('br')); sf.appendChild(document.createTextNode(new Date().toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 불러옴'));
     const b = document.querySelector('.banner');
     if (problems.length) { b.hidden = false; b.className = 'banner err'; b.textContent = problems.join(' · ') + ' — 시트의 게시 주소와 1행 제목 칸을 확인해 주세요.'; }
